@@ -13,6 +13,8 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
+const SHY_HOME = { x: 2, y: 29 }; // esquina del shy
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -110,9 +112,38 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+// Objetivo de un fantasma segun su personalidad. Devuelve la celda (x,y)
+// hacia la que orienta sus decisiones en cada cruce. Tipos:
+//   chaser    persigue la casilla de Pacman (el agresivo)
+//   ambusher  apunta 4 celdas por delante de la direccion de Pacman
+//   flanker   refleja un punto 2 celdas por delante de Pacman respecto al chaser
+//   shy       huye a su esquina si Pacman esta cerca (<8); si no, lo persigue
+function ghostTarget( game, g ) {
+  const p = game.pacman;
+  const px = Math.round( p.x );
+  const py = Math.round( p.y );
+
+  if ( g.kind === 'chaser' ) return { x: px, y: py };
+
+  const d = DIRS[ p.dir ];
+  if ( g.kind === 'ambusher' ) {
+    return { x: px + d.x * 4, y: py + d.y * 4 };
+  }
+
+  if ( g.kind === 'flanker' ) {
+    const ahead = { x: px + d.x * 2, y: py + d.y * 2 };
+    const ref = game.ghosts.find( ( o ) => o.kind === 'chaser' ) || g;
+    return { x: ahead.x * 2 - ref.x, y: ahead.y * 2 - ref.y };
+  }
+
+  // shy: distancia euclidea en celdas hasta Pacman.
+  const dist = Math.hypot( g.x - px, g.y - py );
+  if ( dist < 8 ) return { x: SHY_HOME.x, y: SHY_HOME.y };
+  return { x: px, y: py };
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
-  const p = game.pacman;
 
   const options = Object.keys( DIRS ).filter(
     ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
@@ -120,25 +151,21 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
+  // Elegir la direccion que minimiza la distancia Manhattan al objetivo.
+  const t = ghostTarget( game, g );
+  let best = choices[ 0 ];
+  let bestDist = Infinity;
+  for ( const dir of choices ) {
+    const d = DIRS[ dir ];
+    const nx = g.x + d.x;
+    const ny = g.y + d.y;
+    const dist = Math.abs( nx - t.x ) + Math.abs( ny - t.y );
+    if ( dist < bestDist ) {
+      bestDist = dist;
+      best = dir;
     }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
   }
+  g.dir = best;
 }
 
 function moveGhost( game, g ) {
