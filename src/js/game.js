@@ -15,6 +15,14 @@ const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
 const SHY_HOME = { x: 2, y: 29 }; // esquina del shy
 
+// Retardo de salida en frames (1 s = 60 frames con requestAnimationFrame).
+const RELEASE_DELAY = {
+  chaser: 0,
+  ambusher: 60,
+  flanker: 120,
+  shy: 180,
+};
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -30,6 +38,7 @@ function createGame() {
     score: 0,
     lives: 3,
     dotsRemaining: dots,
+    frame: 0,
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -44,6 +53,8 @@ function createGame() {
       dir: 'up',
       speed: GHOST_SPEED,
       kind: g.kind,
+      released: false,
+      releaseAt: RELEASE_DELAY[ g.kind ],
     } ) ),
   };
 }
@@ -127,8 +138,12 @@ function inPen( g ) {
 //   flanker   refleja un punto 2 celdas por delante de Pacman respecto al chaser
 //   shy       huye a su esquina si Pacman esta cerca (<8); si no, lo persigue
 function ghostTarget( game, g ) {
-  // Dentro de la pen, el objetivo es la salida: la puerta y su paso arriba.
-  if ( inPen( g ) ) return { x: PEN_EXIT.x, y: PEN_EXIT.y };
+  // Dentro de la pen: sin turno, deambula hacia el centro (jamás cruza la
+  // puerta); con turno, se dirige a la salida (SPEC 02).
+  if ( inPen( g ) ) {
+    if ( !g.released ) return { x: 14, y: 14 };
+    return { x: PEN_EXIT.x, y: PEN_EXIT.y };
+  }
 
   const p = game.pacman;
   const px = Math.round( p.x );
@@ -186,6 +201,8 @@ function moveGhost( game, g ) {
   if ( aligned( g.x ) && aligned( g.y ) ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
+    // Liberacion por tiempo: cuando llega su frame, deja de esperar en la pen.
+    if ( !g.released && game.frame >= g.releaseAt ) g.released = true;
     decideGhost( game, g );
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
   }
@@ -202,10 +219,13 @@ function resetPositions( game ) {
   p.y = PACMAN_START.y;
   p.dir = 'left';
   p.nextDir = null;
+  game.frame = 0;
   game.ghosts.forEach( ( g, i ) => {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.released = false;
+    g.releaseAt = RELEASE_DELAY[ g.kind ];
   } );
 }
 
@@ -214,6 +234,7 @@ function collides( a, b ) {
 }
 
 function update( game ) {
+  game.frame++;
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
