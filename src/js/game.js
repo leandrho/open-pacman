@@ -12,6 +12,9 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
+const POWER_SCORE = 50;     // puntos por comer un power pellet (SPEC 04)
+const FRIGHT_FRAMES = 360;  // duracion del modo asustado: 6 s a 60 fps
+const GHOST_SCORE = [ 200, 400, 800, 1600 ]; // progresion por combo (SPEC 04)
 
 const SHY_HOME = { x: 2, y: 29 }; // esquina del shy
 
@@ -31,7 +34,7 @@ function createGame() {
   grid[ PACMAN_START.y ][ PACMAN_START.x ] = 0;
 
   let dots = 0;
-  for ( const row of grid ) for ( const v of row ) if ( v === 2 ) dots++;
+  for ( const row of grid ) for ( const v of row ) if ( v === 2 || v === 4 ) dots++;
 
   return {
     state: 'start',
@@ -39,6 +42,8 @@ function createGame() {
     lives: 3,
     dotsRemaining: dots,
     frame: 0,
+    powerUntil: 0, // frame en que expira el modo comible (SPEC 04)
+    ghostCombo: 0, // indice en GHOST_SCORE; se reinicia al comer un pellet
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -107,11 +112,13 @@ function movePacman( game ) {
       p.dir = p.nextDir;
       p.nextDir = null;
     }
-    // Comer dot.
-    if ( grid[ p.y ][ p.x ] === 2 ) {
+    // Comer dot (10 pts) o power pellet (50 pts, SPEC 04). Ambos cuentan para ganar.
+    if ( grid[ p.y ][ p.x ] === 2 || grid[ p.y ][ p.x ] === 4 ) {
+      const v = grid[ p.y ][ p.x ];
       grid[ p.y ][ p.x ] = 0;
-      game.score += 10;
+      game.score += v === 4 ? POWER_SCORE : 10;
       game.dotsRemaining--;
+      if ( v === 4 ) activatePower( game );
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
@@ -123,12 +130,28 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+// Activa el modo asustado (SPEC 04): duracion fija, resetea el combo de
+// puntuacion e invierte una vez a los fantasmas que esten fuera de la pen.
+function activatePower( game ) {
+  game.powerUntil = game.frame + FRIGHT_FRAMES;
+  game.ghostCombo = 0;
+  game.ghosts.forEach( ( g ) => {
+    if ( !inPen( g ) ) g.dir = OPPOSITE[ g.dir ];
+  } );
+}
+
 // Esta un fantasma dentro de la pen? Si, la regla de salida tiene prioridad
 // sobre su personalidad y lo orienta hacia la puerta.
 function inPen( g ) {
   const x = Math.round( g.x );
   const y = Math.round( g.y );
   return x >= PEN_RECT.x0 && x <= PEN_RECT.x1 && y >= PEN_RECT.y0 && y <= PEN_RECT.y1;
+}
+
+// Un fantasma esta en modo asustado (comible) si el poder esta activo y no
+// está dentro de la pen (SPEC 04).
+function isFrightened( game, g ) {
+  return game.frame < game.powerUntil && !inPen( g );
 }
 
 // Objetivo de un fantasma segun su personalidad. Devuelve la celda (x,y)
@@ -176,6 +199,13 @@ function decideGhost( game, g ) {
   );
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
+
+  // Modo asustado (SPEC 04): deambulo aleatorio uniforme entre las direcciones
+  // validas, sin perseguir a nadie.
+  if ( isFrightened( game, g ) ) {
+    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+    return;
+  }
 
   // Elegir la direccion que minimiza la distancia Manhattan al objetivo.
   const t = ghostTarget( game, g );
@@ -229,6 +259,20 @@ function resetPositions( game ) {
   } );
 }
 
+// Come un fantasma asustado (SPEC 04): puntua con la progresion por combo y lo
+// reinserta en su celda inicial de la pen para que salga de nuevo (SPEC 03).
+function eatGhost( game, g ) {
+  const idx = Math.min( game.ghostCombo, GHOST_SCORE.length - 1 );
+  game.score += GHOST_SCORE[ idx ];
+  game.ghostCombo++;
+  const start = GHOST_STARTS.find( ( s ) => s.kind === g.kind ) || GHOST_STARTS[ 0 ];
+  g.x = start.x;
+  g.y = start.y;
+  g.dir = 'up';
+  g.released = false;
+  g.releaseAt = game.frame + RELEASE_DELAY[ g.kind ];
+}
+
 function collides( a, b ) {
   return Math.abs( a.x - b.x ) < 0.5 && Math.abs( a.y - b.y ) < 0.5;
 }
@@ -238,8 +282,13 @@ function update( game ) {
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
+  // Comerse un fantasma asustado (SPEC 04); si no lo esta, pierde una vida.
   for ( const g of game.ghosts ) {
     if ( collides( game.pacman, g ) ) {
+      if ( isFrightened( game, g ) ) {
+        eatGhost( game, g );
+        continue;
+      }
       game.lives--;
       if ( game.lives <= 0 ) {
         game.state = 'lost';
@@ -256,3 +305,4 @@ function update( game ) {
 window.createGame = createGame;
 window.update = update;
 window.DIRS = DIRS;
+window.isFrightened = isFrightened;
