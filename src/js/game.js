@@ -112,6 +112,14 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+// Esta un fantasma dentro de la pen? Si, la regla de salida tiene prioridad
+// sobre su personalidad y lo orienta hacia la puerta.
+function inPen( g ) {
+  const x = Math.round( g.x );
+  const y = Math.round( g.y );
+  return x >= PEN_RECT.x0 && x <= PEN_RECT.x1 && y >= PEN_RECT.y0 && y <= PEN_RECT.y1;
+}
+
 // Objetivo de un fantasma segun su personalidad. Devuelve la celda (x,y)
 // hacia la que orienta sus decisiones en cada cruce. Tipos:
 //   chaser    persigue la casilla de Pacman (el agresivo)
@@ -119,6 +127,9 @@ function movePacman( game ) {
 //   flanker   refleja un punto 2 celdas por delante de Pacman respecto al chaser
 //   shy       huye a su esquina si Pacman esta cerca (<8); si no, lo persigue
 function ghostTarget( game, g ) {
+  // Dentro de la pen, el objetivo es la salida: la puerta y su paso arriba.
+  if ( inPen( g ) ) return { x: PEN_EXIT.x, y: PEN_EXIT.y };
+
   const p = game.pacman;
   const px = Math.round( p.x );
   const py = Math.round( p.y );

@@ -58,7 +58,15 @@ const GHOST_STARTS = [
   { x: 15, y: 14, kind: 'shy' },      // tímido
 ];
 
+// Caja interior de la pen. La unica salida es la puerta de la fila 12.
+const PEN_RECT = { x0: 11, y0: 13, x1: 16, y1: 15 };
+// Casilla justo encima de la puerta (cols 13-14): hacia aqui se dirige
+// un fantasma que este dentro de la pen.
+const PEN_EXIT = { x: 13, y: 11 };
+
 window.MAZE = MAZE;
 window.TUNNEL_ROW = TUNNEL_ROW;
 window.PACMAN_START = PACMAN_START;
 window.GHOST_STARTS = GHOST_STARTS;
+window.PEN_RECT = PEN_RECT;
+window.PEN_EXIT = PEN_EXIT;
